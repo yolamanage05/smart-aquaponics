@@ -1,0 +1,29 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: aqua, POSTGRES_DB: aqua, POSTGRES_PASSWORD: "${DB_PASSWORD:?}" }
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck: { test: [CMD, pg_isready, -U, aqua], interval: 5s }
+  mqtt:
+    image: eclipse-mosquitto:2
+    environment: { PW: "${MQTT_PASSWORD:?}" }
+    command: sh -c 'mosquitto_passwd -b -c /tmp/pw aqua "$$PW" && chmod 644 /tmp/pw && printf "listener 1883\npassword_file /tmp/pw\n" > /tmp/m.conf && exec mosquitto -c /tmp/m.conf'
+    ports: ["1883:1883"]
+  app:
+    build: .
+    environment:
+      SIMULATE: "${SIMULATE:-0}"
+      TRUST_PROXY: "1"
+      DEVICE_KEY: "${DEVICE_KEY:?}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?}"
+      DATABASE_URL: "postgres://aqua:${DB_PASSWORD}@db/aqua"
+      MQTT_URL: "mqtt://aqua:${MQTT_PASSWORD}@mqtt:1883"
+      GOOGLE_APPLICATION_CREDENTIALS: "${FCM_KEY_FILE:-}"
+    volumes: [users:/app/data, ./secrets:/secrets:ro]
+    depends_on: { db: { condition: service_healthy } }
+  https:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:3000
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+volumes: { pg: {}, users: {}, caddy: {} }
